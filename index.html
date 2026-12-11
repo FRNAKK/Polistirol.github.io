@@ -1,73 +1,215 @@
-<html>
+<!DOCTYPE html>
+<html lang="it">
   <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Polistirol AR</title>
     <script src="https://cdn.jsdelivr.net/gh/aframevr/aframe@1c2407b26c61958baa93967b5412487cd94b290b/dist/aframe-master.min.js"></script>
     <script src="https://raw.githack.com/AR-js-org/AR.js/master/aframe/build/aframe-ar-nft.js"></script>
+    <style>
+      :root {
+        --accent: #7cf7d4;
+        --accent-2: #ffd166;
+        --panel: rgba(12, 18, 32, 0.72);
+        --text: #f4f7ff;
+      }
+      html, body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #000;
+        font-family: "Segoe UI", system-ui, sans-serif;
+        color: var(--text);
+      }
+      /* Interfaccia sovrapposta alla scena */
+      #hud {
+        position: fixed;
+        top: 16px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 10;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 10px 18px;
+        border-radius: 999px;
+        background: var(--panel);
+        backdrop-filter: blur(8px);
+        border: 1px solid rgba(124, 247, 212, 0.35);
+        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+        pointer-events: none;
+        animation: fadein 0.8s ease-out both;
+      }
+      #hud .dot {
+        width: 10px; height: 10px; border-radius: 50%;
+        background: var(--accent);
+        box-shadow: 0 0 12px var(--accent);
+        animation: pulse 1.6s ease-in-out infinite;
+      }
+      #hud h1 { font-size: 15px; margin: 0; letter-spacing: 0.08em; text-transform: uppercase; }
+      #hud p { margin: 0; font-size: 13px; opacity: 0.8; }
+
+      #status {
+        position: fixed;
+        bottom: 18px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 10;
+        padding: 8px 16px;
+        border-radius: 12px;
+        background: var(--panel);
+        font-size: 14px;
+        min-width: 180px;
+        text-align: center;
+        pointer-events: none;
+        transition: opacity 0.3s;
+        opacity: 0;
+      }
+      #status.show { opacity: 1; }
+
+      @keyframes pulse {
+        0%, 100% { transform: scale(1); opacity: 1; }
+        50% { transform: scale(1.5); opacity: 0.6; }
+      }
+      @keyframes fadein {
+        from { opacity: 0; transform: translate(-50%, -8px); }
+        to { opacity: 1; transform: translate(-50%, 0); }
+      }
+      @media (max-width: 600px) {
+        #hud p { display: none; }
+      }
+    </style>
   </head>
   <body>
+    <div id="hud">
+      <span class="dot"></span>
+      <h1>Polistirol AR</h1>
+      <p>Punta un oggetto e tienilo fermo per attivarlo</p>
+    </div>
+    <div id="status"></div>
+
     <script>
-      AFRAME.registerComponent('scale-on-mouseenter', {schema: {to: {default: '2.6 2.5 2.5', type: 'vec3' },},
+      // Hover: ingrandisce l'oggetto e lo illumina; click/gaze: animazione di conferma
+      AFRAME.registerComponent('scale-on-mouseenter', {
+        schema: {
+          to: { default: '2.6 2.5 2.5', type: 'vec3' },
+          label: { default: '', type: 'string' }
+        },
         init: function () {
-          var data = this.data;
           var el = this.el;
-          this.el.addEventListener('mouseenter', function () {
-            el.object3D.scale.copy(data.to);
+          var data = this.data;
+          var status = document.getElementById('status');
+          var base = null;
+
+          el.addEventListener('mouseenter', function () {
+            base = base || el.object3D.scale.clone();
+            el.setAttribute('animation__hover', {
+              property: 'scale', to: data.to, dur: 250, easing: 'easeOutQuad'
+            });
+            el.setAttribute('material', 'emissive', '#ffffff');
+            el.setAttribute('material', 'emissiveIntensity', 0.25);
+            if (data.label) {
+              status.textContent = data.label;
+              status.classList.add('show');
+            }
+          });
+          el.addEventListener('mouseleave', function () {
+            var to = base ? base.x + ' ' + base.y + ' ' + base.z : '1 1 1';
+            el.setAttribute('animation__hover', {
+              property: 'scale', to: to, dur: 250, easing: 'easeOutQuad'
+            });
+            el.setAttribute('material', 'emissiveIntensity', 0);
+            status.classList.remove('show');
+          });
+          el.addEventListener('click', function () {
+            el.emit('pop');
+          });
+        }
+      });
+
+      // Feedback del cursore: ring che si riempie mentre fissi l'oggetto
+      AFRAME.registerComponent('cursor-feedback', {
+        init: function () {
+          var cursor = this.el;
+          cursor.addEventListener('fusing', function () {
+            cursor.setAttribute('animation__fuse', {
+              property: 'scale', from: '1 1 1', to: '1.8 1.8 1.8', dur: 1200, easing: 'linear'
+            });
+          });
+          // il cursore emette questo evento quando smette di puntare un oggetto: torna alla dimensione base
+          cursor.addEventListener('raycaster-intersection-cleared', function () {
+            cursor.removeAttribute('animation__fuse');
+            cursor.object3D.scale.set(1, 1, 1);
+          });
+          cursor.addEventListener('click', function () {
+            cursor.removeAttribute('animation__fuse');
+            cursor.setAttribute('animation__click', {
+              property: 'scale', from: '0.5 0.5 0.5', to: '1 1 1', dur: 250, easing: 'easeOutBack'
+            });
           });
         }
       });
     </script>
-    <a-scene    
-    vr-mode-ui="enabled: false;"
-    renderer="logarithmicDepthBuffer: true;"
-    embedded
-    arjs="trackingMethod: best; sourceType: webcam;debugUIEnabled: false;">
+
+    <a-scene
+      vr-mode-ui="enabled: false;"
+      renderer="logarithmicDepthBuffer: true;"
+      embedded
+      arjs="trackingMethod: best; sourceType: webcam; debugUIEnabled: false;">
 
       <a-assets>
-        <img img id="NPlogo" src="https://raw.githubusercontent.com/Polistirol/Polistirol.github.io/master/doitjust.jpg">
-        <img img id="doitjust" src="https://i.imgur.com/mYmmbrp.jpg">
+        <img id="NPlogo" src="doitjust.jpg">
         <img id="groundTexture" src="https://cdn.aframe.io/a-painter/images/floor.jpg">
-        <a-asset-item id="dancer" src="http://127.0.0.1:5500/test.gltf"></a-asset-item>
+        <a-asset-item id="dancer" src="test.gltf"></a-asset-item>
       </a-assets>
 
       <a-nft
-      type="nft"
-      url="http://127.0.0.1:5500/trex-image-big"
-      smooth="true"
-      smoothCount="10"
-      smoothTolerance=".01"
-      smoothThreshold="5"
-    >
-        <!-- as a child of the a-nft entity, you can define the content to show. here's a GLTF model entity -->
-    <a-entity
-    gltf-model="#dancer"
-    scale="1 1 1"
-    rotation= "-90 0 0"
-    position="-5 0 -10">
-    </a-entity>
-    </a-nft>
+        type="nft"
+        url="trex-image-big"
+        smooth="true"
+        smoothCount="10"
+        smoothTolerance=".01"
+        smoothThreshold="5">
+        <!-- Contenuto mostrato sopra il marker NFT -->
+        <a-entity
+          class="clickable"
+          gltf-model="#dancer"
+          scale="1 1 1"
+          rotation="-90 0 0"
+          position="-5 0 -10"
+          animation__bob="property: position; from: -5 0 -10; to: -5 0.4 -10; dur: 1800; dir: alternate; loop: true; easing: easeInOutSine"
+          scale-on-mouseenter="to: 1.15 1.15 1.15; label: Ballerino">
+        </a-entity>
+      </a-nft>
 
-      <a-box src="#NPlogo" 
-      rotation="0 45 45" 
-      position="-2 2 -10" 
-      scale="1.5 1.5 1.5" 
-      animation__rotation="property: rotation; to: 0 360 0; loop: true; dur: 10000 startEvents: click" 
-      scale-on-mouseenter
-      animation__mouseleave="property: scale; to: 1.3 1.3 1.3; dur: 300; startEvents: mouseleave">
-    </a-box>
+      <a-box class="clickable" src="#NPlogo"
+        rotation="0 45 45"
+        position="-2 2 -10"
+        scale="1.5 1.5 1.5"
+        animation__rotation="property: rotation; to: 0 360 0; loop: true; dur: 10000; startEvents: pop"
+        scale-on-mouseenter="to: 1.9 1.9 1.9; label: Logo"
+        shadow="cast: true">
+      </a-box>
 
+      <a-sphere class="clickable" color="#43e97b" position="1 1 -4" scale="0.2 0.2 0.2"
+        animation__float="property: position; from: 1 1 -4; to: 1 1.3 -4; dir: alternate; dur: 1500; loop: true; easing: easeInOutSine"
+        scale-on-mouseenter="to: 0.5 0.5 0.5; label: Sfera"></a-sphere>
 
-      
-
-      <a-sphere color= "green" position="1 1 -4" scale="0.2 0.2 0.2" scale-on-mouseenter></a-sphere>
-  
       <a-sky color="#4dd2ff"></a-sky>
 
-      
-
       <a-camera>
-        <a-cursor></a-cursor>
+        <!-- Cursore a gaze: si riempie e reagisce agli oggetti .clickable -->
+        <a-cursor
+          id="cursor"
+          fuse="true"
+          fuse-timeout="1200"
+          raycaster="objects: .clickable"
+          cursor-feedback
+          geometry="primitive: ring; radiusInner: 0.012; radiusOuter: 0.022"
+          material="color: #7cf7d4; shader: flat; opacity: 0.95; transparent: true"
+          animation__fade="property: scale; from: 0.2 0.2 0.2; to: 1 1 1; dur: 500; easing: easeOutQuad; startEvents: enter-vr">
+        </a-cursor>
       </a-camera>
     </a-scene>
   </body>
 </html>
-
-
